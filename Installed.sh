@@ -1,5 +1,17 @@
 #!/bin/bash
-pkg install git wget php
-pkg install cloudflared
-pkg install python
+
+echo "[+] Please wait..."
+echo "[+] Updating packages..."
+pkg update -y && pkg upgrade -y
+
+echo "[+] Installing git, wget, php, python..."
+pkg install git wget php python -y
+
+echo "[+] Installing cloudflared..."
+pkg install cloudflared -y
+
+echo "[+] Installing Python requirements..."
+pip install flask flask-socketio
+
+echo "[+] Running server..."
 python server.py
