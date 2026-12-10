@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LCA Dashboard (10 Targets Location + Photo)</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 15px;
+            background: #0f2027;
+            color: #fff;
+        }
+        .header {
+            background: rgba(0, 0, 0, 0.65);
+            padding: 14px 18px;
+            border-radius: 10px;
+            border: 1px solid #00ff87;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+        }
+        .counter {
+            background: rgba(0, 255, 135, 0.16);
+            color: #00ff87;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        #map {
+            height: 380px;
+            width: 100%;
+            border-radius: 10px;
+            margin-top: 15px;
+            border: 2px solid #00ff87;
+        }
+        .targets-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+            gap: 14px;
+            margin-top: 16px;
+        }
+        .target-card {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-left: 4px solid #00f2fe;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        .snap-box {
+            width: 100%;
+            height: 180px;
+            background: #081217;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #94a3b8;
+            font-size: 13px;
+        }
+        .snap-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        .card-info {
+            padding: 12px 14px;
+            line-height: 1.5;
+            font-size: 14px;
+        }
+        .place-title {
+            font-size: 15px;
+            font-weight: bold;
+            color: #ffd700;
+            margin-bottom: 6px;
+        }
+        a { color: #00ff87; text-decoration: none; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <h2 style="margin:0; color:#00ff87;">📍📸 LCA Live Dashboard (10 Targets: Location &amp; Photo)</h2>
+            <small id="topStatus">Waiting for data...</small>
+        </div>
+        <div class="counter" id="targetCounter">Targets: 0 / 10</div>
+    </div>
+
+    <div id="map"></div>
+    <div class="targets-grid" id="targetsGrid">No targets received yet.</div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const MAX_TARGETS = 10;
+        const map = L.map('map').setView([27.7172, 85.3240], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap'
+        }).addTo(map);
+
+        const markers = {};
+        let locationsList = [];
+        let snapsMap = {};
+        let firstMove = false;
+
+        function renderAll() {
+            const limitedLocs = (locationsList || []).slice(-MAX_TARGETS);
+            const activeIds = new Set(limitedLocs.map(d => d.user_id));
+
+            // Update map markers
+            Object.keys(markers).forEach(uid => {
+                if (!activeIds.has(uid)) {
+                    map.removeLayer(markers[uid]);
+                    delete markers[uid];
+                }
+            });
+
+            limitedLocs.forEach(d => {
+                const lat = Number(d.lat);
+                const lon = Number(d.lon);
+                const place = d.place_name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+
+                if (!markers[d.user_id]) {
+                    markers[d.user_id] = L.marker([lat, lon]).addTo(map)
+                        .bindPopup(`<b>${d.user_id}</b><br>${place}<br>${d.updated_at}`);
+                } else {
+                    markers[d.user_id].setLatLng([lat, lon])
+                        .setPopupContent(`<b>${d.user_id}</b><br>${place}<br>${d.updated_at}`);
+                }
+
+                if (!firstMove) {
+                    map.setView([lat, lon], 15);
+                    firstMove = true;
+                }
+            });
+
+            // Show targets that have only sent photos even if location hasn't arrived yet
+            const snapOnlyIds = Object.keys(snapsMap).filter(uid => !activeIds.has(uid)).slice(-MAX_TARGETS);
+            const mergedIds = [...limitedLocs.map(d => d.user_id), ...snapOnlyIds].slice(-MAX_TARGETS);
+
+            document.getElementById("targetCounter").textContent = `Targets: ${mergedIds.length} / ${MAX_TARGETS}`;
+
+            if (!mergedIds.length) {
+                document.getElementById("targetsGrid").innerHTML = "No targets received yet.";
+                return;
+            }
+
+            const locById = {};
+            limitedLocs.forEach(d => { locById[d.user_id] = d; });
+
+            const lastId = mergedIds[mergedIds.length - 1];
+            const lastLoc = locById[lastId];
+            if (lastLoc) {
+                document.getElementById("topStatus").textContent =
+                    `Last Location (${lastId}): ${lastLoc.place_name} (${lastLoc.updated_at})`;
+            } else if (snapsMap[lastId]) {
+                document.getElementById("topStatus").textContent =
+                    `New Photo (${lastId}): Shot #${snapsMap[lastId].shot} (${snapsMap[lastId].captured_at})`;
+            }
+
+            document.getElementById("targetsGrid").innerHTML = mergedIds.map(uid => {
+                const loc = locById[uid];
+                const snap = snapsMap[uid];
+
+                const photoHtml = snap && snap.photo_url
+                    ? `<img src="${snap.photo_url}?t=${Date.now()}" alt="${uid}">`
+                    : `<span>Waiting for photo...</span>`;
+
+                const placeText = loc
+                    ? `📌 ${loc.place_name || "Detecting location..."}`
+                    : `📌 ${uid} (Photo received)`;
+
+                const coordHtml = loc
+                    ? `<div>Coordinates: ${Number(loc.lat).toFixed(6)}, ${Number(loc.lon).toFixed(6)} (±${loc.accuracy ?? "?"}m)</div>
+                       <div>Time: ${loc.updated_at}</div>
+                       <div style="margin-top:6px;"><a href="https://www.google.com/maps?q=${loc.lat},${loc.lon}" target="_blank">🗺️ View on Google Maps</a></div>`
+                    : `<div>Photo Time: ${snap ? snap.captured_at : "-"}</div>`;
+
+                return `
+                    <div class="target-card">
+                        <div class="snap-box">${photoHtml}</div>
+                        <div class="card-info">
+                            <div class="place-title">${placeText}</div>
+                            <div><b>ID:</b> ${uid} ${snap ? `| <b>Shot:</b> #${snap.shot}` : ""}</div>
+                            ${coordHtml}
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        fetch("/api/state")
+            .then(r => r.json())
+            .then(state => {
+                locationsList = state.locations || [];
+                snapsMap = {};
+                (state.snaps || []).forEach(s => { snapsMap[s.user_id] = s; });
+                renderAll();
+            })
+            .catch(() => {});
+
+        const socket = io();
+        socket.on("live_location", payload => {
+            if (payload && payload.active_targets) {
+                locationsList = payload.active_targets;
+                renderAll();
+            }
+        });
+
+        socket.on("new_snap", payload => {
+            if (payload && payload.snap) {
+                snapsMap[payload.snap.user_id] = payload.snap;
+                renderAll();
+            }
+        });
+    </script>
+</body>
+  </html>
+  
