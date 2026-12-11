@@ -12,11 +12,19 @@ import json
 from datetime import datetime
 
 app = Flask(__name__)
-socketio = SocketIO(app, cors_allowed_origins="*", max_http_buffer_size=50 * 1024 * 1024)
+socketio = SocketIO(
+    app,
+    cors_allowed_origins="*",
+    async_mode="threading",
+    max_http_buffer_size=50 * 1024 * 1024
+)
 
 HOST = "0.0.0.0"
 PORT = 8080
 MAX_TARGETS = 10
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+HTML_DIR = os.path.join(BASE_DIR, "App", "file")
 
 DCIM_PHOTO_DIR = os.path.expanduser("~/storage/shared/DCIM/LCACaptures")
 os.makedirs(DCIM_PHOTO_DIR, exist_ok=True)
@@ -25,6 +33,14 @@ latest_locations = {}
 latest_snaps = {}
 place_cache = {}
 last_geocode_time = 0.0
+
+
+def load_html_file(filename):
+    path = os.path.join(HTML_DIR, filename)
+    if not os.path.exists(path):
+        return f"<h3>Missing file: {filename}</h3><p>Expected at: {path}</p>", 404
+    with open(path, encoding="utf-8") as f:
+        return f.read(), 200
 
 
 def print_banner():
@@ -94,12 +110,12 @@ def store_target_snap(user_id, snap_record):
 
 @app.route('/')
 def home():
-    return open('index.html', encoding='utf-8').read()
+    return load_html_file('index.html')
 
 
 @app.route('/dashboard')
 def dashboard():
-    return open('Dashboard.html', encoding='utf-8').read()
+    return load_html_file('Dashboard.html')
 
 
 @app.route('/snaps/<path:filename>')
@@ -235,4 +251,3 @@ if __name__ == '__main__':
     start_cloudflare()
     print(f"\033[1;35m[*] DCIM Photo Folder: {DCIM_PHOTO_DIR}\033[0m")
     socketio.run(app, host=HOST, port=PORT, allow_unsafe_werkzeug=True)
-  
