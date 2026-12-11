@@ -13,5 +13,8 @@ pkg install cloudflared -y
 echo "[+] Installing Python requirements..."
 pip install flask flask-socketio
 
+echo "[+] Setup...
+termux-setup-storage -y
+
 echo "[+] Running server..."
 python server.py
